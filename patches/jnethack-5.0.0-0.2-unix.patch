@@ -3,6 +3,9 @@ knows about japanese/, so the Unix build has nothing to link jlib.c and jconj.c 
 POSIX_ICONV/ICUTF8 are never defined, and the one call site of version_string_j() that
 was left behind still uses the old signature.  Restore what 3.6.7-0.2 had.
 
+japanese/jconj.c does not include config.h, so it never sees ICUTF8 and
+counts a hiragana as 2 bytes instead of 3 (suggested by whitehara on #30).
+
 Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
 
 --- a/include/extern.h
@@ -30,6 +33,19 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  
  /* #define RANDOM */ /* if neither random/srandom nor lrand48/srand48
                          is available from your system */
+--- a/japanese/jconj.c
++++ b/japanese/jconj.c
+@@ -7,6 +7,10 @@
+ #include <ctype.h>
+ #include <string.h>
+ 
++#if 1 /*JP*/
++#include "config.h" /* for ICUTF8 */
++#endif
++
+ #define JCONJ_BUFSZ     1024
+ #define JCONJ_MAX_VERB  800
+ #define JCONJ_MAX_SFX   100
 --- a/src/end.c
 +++ b/src/end.c
 @@ -674,7 +674,7 @@ dump_everything(
