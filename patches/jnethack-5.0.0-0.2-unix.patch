@@ -105,11 +105,15 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  # see make depend above
 --- a/sys/unix/hints/linux.500
 +++ b/sys/unix/hints/linux.500
-@@ -158,6 +158,8 @@ endif      #USE_CURSESLIB
+@@ -158,6 +158,12 @@ endif      #USE_CURSESLIB
  
  # NetHack sources control
  NHCFLAGS+=-DDLB
 +# JP
++# keep the internal code EUC-JP; clang only accepts UTF-8 for -fexec-charset
++ifeq "$(CCISCLANG)" "1"
++$(error JNetHack needs gcc: clang cannot use -fexec-charset=EUC-JP-MS)
++endif
 +NHCFLAGS+=-finput-charset=UTF-8 -fexec-charset=EUC-JP-MS
  NHCFLAGS+=-DHACKDIR=\"$(HACKDIR)\"
  NHCFLAGS+=-DDEFAULT_WINDOW_SYS=\"$(WANT_DEFAULT)\"
