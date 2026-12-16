@@ -1,10 +1,12 @@
 JNetHack 5.0.0-0.1 and -0.2 are Windows-oriented test releases: only sys/windows/Makefile.nmake
 knows about japanese/, so the Unix build has nothing to link jlib.c and jconj.c into,
-POSIX_ICONV/ICUTF8 are never defined, and the one call site of version_string_j() that
+POSIX_ICONV is never defined, and the one call site of version_string_j() that
 was left behind still uses the old signature.  Restore what 3.6.7-0.2 had.
 
-japanese/jconj.c does not include config.h, so it never sees ICUTF8 and
-counts a hiragana as 2 bytes instead of 3 (suggested by whitehara on #30).
+ICUTF8 is still experimental, so like the Windows build (which compiles the UTF-8
+sources with /execution-charset:shift-jis) compile with -fexec-charset=EUC-JP-MS
+and keep the internal code EUC-JP.  japanese/jconj.c also gets config.h, so that
+it agrees with jlib.c on ICUTF8.
 
 Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
 
@@ -22,13 +24,12 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  extern int doversion(void);
 --- a/include/unixconf.h
 +++ b/include/unixconf.h
-@@ -64,6 +64,10 @@
+@@ -64,6 +64,9 @@
                       * For example, platforms using the GNU libraries,
                       * Linux, Solaris 2.x
                       */
 +#if 1 /*JP*/
 +#define POSIX_ICONV /* use POSIX iconv functions */
-+#define ICUTF8      /* ソースがUTF-8なので内部コードもUTF-8 */
 +#endif
  
  /* #define RANDOM */ /* if neither random/srandom nor lrand48/srand48
@@ -102,6 +103,17 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  # DEPENDENCIES MUST END AT END OF FILE
  # IF YOU PUT STUFF HERE IT WILL GO AWAY
  # see make depend above
+--- a/sys/unix/hints/linux.500
++++ b/sys/unix/hints/linux.500
+@@ -158,6 +158,8 @@ endif      #USE_CURSESLIB
+ 
+ # NetHack sources control
+ NHCFLAGS+=-DDLB
++# JP
++NHCFLAGS+=-finput-charset=UTF-8 -fexec-charset=EUC-JP-MS
+ NHCFLAGS+=-DHACKDIR=\"$(HACKDIR)\"
+ NHCFLAGS+=-DDEFAULT_WINDOW_SYS=\"$(WANT_DEFAULT)\"
+ NHCFLAGS+=-DSYSCF -DSYSCF_FILE=\"$(HACKDIR)/sysconf\" -DSECURE
 --- a/sys/unix/unixmain.c
 +++ b/sys/unix/unixmain.c
 @@ -65,6 +65,11 @@ main(int argc, char *argv[])
