@@ -1,15 +1,14 @@
-JNetHack 5.0.0-0.1 and -0.2 are Windows-oriented test releases: only sys/windows/Makefile.nmake
-knows about japanese/, so the Unix build has nothing to link jlib.c and jconj.c into,
-POSIX_ICONV is never defined, and the one call site of version_string_j() that
-was left behind still uses the old signature.  Restore what 3.6.7-0.2 had.
+JNetHack 5.0.0-0.1 and -0.2 are Windows-oriented test releases and do not build
+on Unix.  Upstream has since made the Unix build work on develop; carry those
+commits until the next release:
 
-ICUTF8 is still experimental, so like the Windows build (which compiles the UTF-8
-sources with /execution-charset:shift-jis) compile with -fexec-charset=EUC-JP-MS
-and keep the internal code EUC-JP.  japanese/jconj.c also gets config.h, so that
-it agrees with jlib.c on ICUTF8, and jbuffer() converts the 3-byte EUC-JP
-characters (0x8f ...) as a whole.
+  5685217 add 2nd arg for version_string_j
+  e509ff4 add extern
+  2390a2d patch for unix/tty
 
-Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
+The internal code is EUC-JP: linux.500 compiles the UTF-8 sources with
+-fexec-charset=EUC-JP-MS.  Also carry the fixes for 3-byte EUC-JP characters
+(0x8f ...) from https://github.com/jnethack/jnethack-alpha/pull/30.
 
 --- a/include/extern.h
 +++ b/include/extern.h
@@ -50,7 +49,18 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  #define JCONJ_MAX_SFX   100
 --- a/japanese/jlib.c
 +++ b/japanese/jlib.c
-@@ -414,8 +414,9 @@ jbuffer(
+@@ -344,6 +344,10 @@ charlen(unsigned int c)
+     }
+     return 1;
+ #else
++    if (IC == EUC && c == 0x8f) {
++        /* EUC-JP の補助漢字 */
++        return 3;
++    }
+     return is_kanji(c) + 1;
+ #endif
+ }
+@@ -414,8 +418,9 @@ jbuffer(
      bufcnt = 0;
      return buflen;
  #else
@@ -62,7 +72,7 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  #ifndef POSIX_ICONV
      unsigned char uc[2];
      unsigned char *p;
-@@ -433,28 +434,34 @@ jbuffer(
+@@ -433,28 +438,34 @@ jbuffer(
          return 0;
      }
      else if(buf[0]){
@@ -109,7 +119,7 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
                  f2(f2buf);
              } else {
                  *dst = '\0';
-@@ -464,13 +471,10 @@ jbuffer(
+@@ -464,13 +475,10 @@ jbuffer(
          }
  #else /*WIN32*/
          /* SJIS to SJIS only */
@@ -124,6 +134,26 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
      }
      else if(c){
          f1(c);
+@@ -630,6 +638,19 @@ offset_in_kanji(const char *ss, int pos)
+         } else {
+             return c;
+         }
++    } else if (IC == EUC) {
++        /* EUC-JP の補助漢字は 0x8f で始まる3バイトなので、文字ごとに進める */
++        int i = 0;
++        int l;
++
++        while (i < pos && s[i]) {
++            l = (s[i] == 0x8f) ? 3 : is_kanji(s[i]) ? 2 : 1;
++            if (i + l > pos) {
++                return pos - i;
++            }
++            i += l;
++        }
++        return 0;
+     } else {
+         return is_kanji2((char *)s, pos);
+     }
 --- a/src/end.c
 +++ b/src/end.c
 @@ -674,7 +674,7 @@ dump_everything(
@@ -135,18 +165,67 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  #endif
      putstr(0, 0, "");
  
+--- a/sys/libnh/libnhmain.c
++++ b/sys/libnh/libnhmain.c
+@@ -154,7 +154,14 @@ nhmain(int argc, char *argv[])
+             panictrace_setsignals(TRUE);
+ #endif
+ #endif
++#if 0 /*JP*/
+             prscore(argc, argv);
++#else
++            setkcode('I');
++            initoptions();
++            prscore(argc, argv);
++            jputchar('\0'); /* reset */
++#endif
+             /* FIXME: shouldn't this be using nh_terminate() to free
+                up any memory allocated by initoptions() */
+             exit(EXIT_SUCCESS);
+--- a/sys/unix/Makefile.dat
++++ b/sys/unix/Makefile.dat
+@@ -44,14 +44,14 @@ nhtiles.bmp: ../util/tile2bmp ../win/share/monsters.txt \
+ 				../win/share/other.txt
+ 	../util/tile2bmp $@
+ 
+-NetHack.ad: ../win/X11/NetHack.ad
++JNetHack.ad: ../win/X11/JNetHack.ad
+ # handle "#define foo bar" -lines
+-	grep ^#define ../win/X11/NetHack.ad | \
++	grep ^#define ../win/X11/JNetHack.ad | \
+ 		sed -e 's/^#define/s/g' -e 's/  */ /g' \
+-		    -e 's/$$/ g/g' > NetHack.ad.tmp
+-	grep -v ^#define ../win/X11/NetHack.ad | \
+-		sed -f NetHack.ad.tmp > NetHack.ad
+-	-rm -f NetHack.ad.tmp
++		    -e 's/$$/ g/g' > JNetHack.ad.tmp
++	grep -v ^#define ../win/X11/JNetHack.ad | \
++		sed -f JNetHack.ad.tmp > JNetHack.ad
++	-rm -f JNetHack.ad.tmp
+ 
+ pet_mark.xbm: ../win/X11/pet_mark.xbm
+ 	cp ../win/X11/pet_mark.xbm pet_mark.xbm
 --- a/sys/unix/Makefile.src
 +++ b/sys/unix/Makefile.src
-@@ -56,6 +56,9 @@ SYSSRC = ../sys/share/ioctl.c ../sys/share/unixtty.c ../sys/unix/unixmain.c \
- 	../sys/unix/unixunix.c ../sys/unix/unixres.c
- SYSOBJ = $(TARGETPFX)ioctl.o $(TARGETPFX)unixmain.o $(TARGETPFX)unixtty.o \
- 	$(TARGETPFX)unixunix.o $(TARGETPFX)unixres.o
-+# JP
+@@ -67,6 +67,8 @@ SYSOBJ = $(TARGETPFX)ioctl.o $(TARGETPFX)unixmain.o $(TARGETPFX)unixtty.o \
+ #SYSSRC = ../sys/be/bemain.c ../sys/share/unixtty.c ../sys/share/ioctl.c
+ #SYSOBJ = $(TARGETPFX)bemain.o $(TARGETPFX)unixtty.o $(TARGETPFX)ioctl.o
+ 
 +JSRC = ../japanese/jconj.c ../japanese/jlib.c
-+JOBJ = $(TARGETPFX)jconj.o $(TARGETPFX)jlib.o
++JOBJ = jconj.o jlib.o
+ 
+ # NetHack 5.0 began introducing C99 code.
  #
- # for Systos
- # SYSSRC = ../sys/atari/tos.c ../sys/share/pcmain.c ../sys/share/pcsys.c \
+@@ -415,7 +417,8 @@ WINOBJ ?= $(WINTTYOBJ)
+ WINLIB ?= $(WINTTYLIB) -lncurses
+ 
+ # make NetHack
+-GAME     = nethack
++# GAME     = nethack
++GAME     = jnethack
+ # GAME     = nethack.prg
+ GAMEBIN = $(GAME)
+ 
 @@ -557,10 +560,10 @@ CHAINOBJ = $(TARGETPFX)wc_chainin.o $(TARGETPFX)wc_chainout.o \
  	$(TARGETPFX)wc_trace.o
  
@@ -173,13 +252,36 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  	$(MOCPATH) -o $@ ../win/Qt/qt_xcmd.h
  qt_yndlg.moc: $(QTn_H) ../win/Qt/qt_yndlg.h
  	$(MOCPATH) -o $@ ../win/Qt/qt_yndlg.h
-+$(TARGETPFX)jconj.o: ../japanese/jconj.c $(HACK_H)
++$(TARGETPFX)jconj.o: ../japanese/jconj.c  ../include/hack.h
 +	$(TARGET_CC) $(TARGET_CFLAGS) -c -o $@ ../japanese/jconj.c
-+$(TARGETPFX)jlib.o: ../japanese/jlib.c $(HACK_H)
++$(TARGETPFX)jlib.o: ../japanese/jlib.c  ../include/hack.h
 +	$(TARGET_CC) $(TARGET_CFLAGS) -c -o $@ ../japanese/jlib.c
  # DEPENDENCIES MUST END AT END OF FILE
  # IF YOU PUT STUFF HERE IT WILL GO AWAY
  # see make depend above
+--- a/sys/unix/Makefile.top
++++ b/sys/unix/Makefile.top
+@@ -22,7 +22,8 @@ NHSROOT=.
+ 
+ #	make NetHack (as opposite to variants or such)
+ #PREFIX	 = /usr
+-GAME     = nethack
++# GAME     = nethack
++GAME     = jnethack
+ # GAME     = nethack.exe
+ # GAME     = nethack.prg
+ #GAMEUID  = games
+@@ -239,8 +240,8 @@ beostiles: $(GAME)
+ 	( cd util ; $(MAKE) tile2beos )
+ 	( cd dat ; $(MAKE) beostiles )
+ 
+-NetHack.ad: $(GAME)
+-	( cd dat ; $(MAKE) NetHack.ad )
++JNetHack.ad: $(GAME)
++	( cd dat ; $(MAKE) JNetHack.ad )
+ 
+ pet_mark.xbm:
+ 	( cd dat ; $(MAKE) pet_mark.xbm )
 --- a/sys/unix/hints/linux.500
 +++ b/sys/unix/hints/linux.500
 @@ -158,6 +158,12 @@ endif      #USE_CURSESLIB
@@ -197,15 +299,144 @@ Submitted upstream as https://github.com/jnethack/jnethack-alpha/pull/30
  NHCFLAGS+=-DSYSCF -DSYSCF_FILE=\"$(HACKDIR)/sysconf\" -DSECURE
 --- a/sys/unix/unixmain.c
 +++ b/sys/unix/unixmain.c
-@@ -65,6 +65,11 @@ main(int argc, char *argv[])
+@@ -22,6 +22,12 @@
+ #endif
+ #endif  /* NHUUID */
+ 
++#if defined(XI18N)
++#include <X11/Xlocale.h>
++#elif defined(CURSES_GRAPHICS)
++#include <locale.h>
++#endif
++
+ #if !defined(_BULL_SOURCE) && !defined(__sgi) && !defined(_M_UNIX)
+ #if !defined(SUNOS4) && !(defined(ULTRIX) && defined(__GNUC__))
+ #if defined(POSIX_TYPES) || defined(SVR4) || defined(HPUX)
+@@ -65,6 +71,15 @@ main(int argc, char *argv[])
  
      early_init(argc, argv);
  
-+#if 1 /*JP*/
-+    /* iconvの初期化のために一度は呼び出す必要がある */
++#if 1 /*JP*//* iconvの初期化のために一度は呼び出す必要がある */
 +    setkcode('U');
 +#endif
 +
++#if defined(XI18N) || defined(CURSES_GRAPHICS)
++    /* フォント設定のためにLC_ALL変数を固定する */
++    putenv("LC_ALL=ja_JP.eucJP");
++    setlocale(LC_ALL, "");
++#endif
  #if defined(__APPLE__)
      {
  /* special hack to change working directory to a resource fork when
+@@ -256,16 +271,25 @@ main(int argc, char *argv[])
+         /* if there are early trouble-messages issued, let's
+          * not go overtop of them with a pline just yet */
+         if (ge.early_raw_messages)
++/*JP
+             raw_print("Restoring save file...");
++*/
++            raw_print("セーブファイルを復元中．．．");
+         else
++/*JP
+             pline("Restoring save file...");
++*/
++            pline("セーブファイルを復元中．．．");
+         mark_synch(); /* flush output */
+         if (dorecover(nhfp)) {
+             resuming = TRUE; /* not starting new game */
+             wd_message();
+             if (discover || wizard) {
+                 /* this seems like a candidate for paranoid_confirmation... */
++/*JP
+                 if (y_n("Do you want to keep the save file?") == 'n') {
++*/
++                if (y_n("セーブファイルを残しておきますか？") == 'n') {
+                     (void) delete_savefile();
+                 } else {
+                     (void) chmod(fq_save, FCMASK); /* back to readable */
+@@ -384,7 +408,11 @@ process_options(int argc, char *argv[])
+             break;
+         case 'u':
+             if (arg[2]) {
++#if 0 /*JP*/
+                 (void) strncpy(svp.plname, arg + 2, sizeof svp.plname - 1);
++#else
++                (void) strncpy(svp.plname, str2ic(arg + 2), sizeof svp.plname - 1);
++#endif
+                 gp.plnamelen = 0; /* plname[] might have -role-race attached */
+             } else if (argc > 1) {
+                 argc--;
+@@ -657,20 +685,34 @@ wd_message(void)
+     if (iflags.wiz_error_flag) {
+         if (sysopt.wizards && sysopt.wizards[0]) {
+             char *tmp = build_english_list(sysopt.wizards);
++#if 0 /*JP*/
+             pline("Only user%s %s may access debug (wizard) mode.",
+                   strchr(sysopt.wizards, ' ') ? "s" : "", tmp);
++#else
++            pline("「%s」のみがデバッグ(ウイザード)モードを使用できる．",
++                  tmp);
++#endif
+             free(tmp);
+         } else {
++/*JP
+             You("cannot access debug (wizard) mode.");
++*/
++            You("デバッグ(ウイザード)モードを使えない．");
+         }
+         wizard = FALSE; /* (paranoia) */
+         if (!iflags.explore_error_flag)
++/*JP
+             pline("Entering explore/discovery mode instead.");
++*/
++            pline("かわりに発見モードへ移行する．");
+     } else if (iflags.explore_error_flag) {
+         You("cannot access explore mode."); /* same as enter_explore_mode */
+         discover = iflags.deferred_X = FALSE; /* (more paranoia) */
+     } else if (discover)
++/*JP
+         You("are in non-scoring explore/discovery mode.");
++*/
++        You("スコアの載らない発見モードで起動した．");
+ }
+ 
+ /*
+--- a/sys/unix/unixunix.c
++++ b/sys/unix/unixunix.c
+@@ -182,21 +182,36 @@ getlock(void)
+         unlock_file(HLOCK);
+         if (iflags.window_inited) {
+ #ifdef SELF_RECOVER
++#if 0 /*JP*/
+             c = yn_function(
+              "Old game in progress. Destroy [y], Recover [r], or Cancel [n]?",
+                             "ynr", 'n', FALSE);
++#else
++            c = yn_function(
++             "古いゲームがプレイ中です．破棄 [y], 復元 [r], キャンセル [n]?",
++                            "ynr", 'n', FALSE);
++#endif
+ #else
+             /* this is a candidate for paranoid_confirmation */
+             c = y_n(destroy_old_game_prompt);
+ #endif
+         } else {
+ #ifdef SELF_RECOVER
++#if 0 /*JP*/
+             (void) raw_printf(
+         "\nThere is already a game in progress under your name.  Do what?\n");
+             (void) raw_printf("\n  y - Destroy old game");
+             (void) raw_printf("\n  r - Try to recover it");
+             (void) raw_printf("\n  n - Cancel");
+             (void) raw_printf("\n\n  => ");
++#else
++            (void) raw_printf(
++        "\nあなたの名前でプレイ中のゲームが残っています．どうする？\n");
++            (void) raw_printf("\n  y - 古いゲームを破棄");
++            (void) raw_printf("\n  r - 復元を試みる");
++            (void) raw_printf("\n  n - キャンセル");
++            (void) raw_printf("\n\n  => ");
++#endif
+             (void) fflush(stdout);
+             do {
+                 c = getchar();

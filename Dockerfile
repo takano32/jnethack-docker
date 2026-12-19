@@ -42,9 +42,9 @@ RUN printf '\244\242' | iconv -f EUC-JP-MS -t UTF-8 >/dev/null
 # The playground is kept empty and seeded from the pristine copy at startup,
 # so that a volume mounted over it survives an image update.
 RUN mv /usr/local/games/lib/nethackdir /usr/local/share/nethackdir \
- && docker-entrypoint.sh /usr/local/games/nethack --version \
+ && docker-entrypoint.sh /usr/local/games/jnethack --version \
  && rm -rf /usr/local/games/lib/nethackdir \
  && mkdir /usr/local/games/lib/nethackdir
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["/usr/local/games/nethack"]
+CMD ["/usr/local/games/jnethack"]
